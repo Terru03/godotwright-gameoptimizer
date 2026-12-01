@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `textures --limit` (and `limit` over MCP) must be a whole number of at least 1. Before, `--limit -1` quietly left
+  out the smallest texture and `--limit 2.5` was cut to 2. Thanks to @Beehtrix! (#34, #37)
+
+### Docs
+
+- The README in Simplified Chinese: `docs/translations/README.zh-CN.md`. Thanks to @While1729! (#9, #36)
+
 ## 0.3.0
 
 Budgets and SARIF for CI, 50 new rules, a verdict on what bounds each frame, a floating origin and streaming for
