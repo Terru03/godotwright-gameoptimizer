@@ -23,6 +23,8 @@
   <a href="#limits">Limits</a>
 </p>
 
+Translations: <a href="docs/translations/README.zh-CN.md">简体中文</a>
+
 # Godotwright Game Optimizer
 
 **Find what makes a Godot 4 game slow, fix it, and prove the fix with a benchmark.** An MCP server and CLI for
