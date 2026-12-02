@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync, appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { demo, call, snapshot } from "./helpers.mjs";
 import { main as cliMain } from "../src/cli.mjs";
 import { handle, serve, PROTOCOL_VERSIONS } from "../src/mcp.mjs";
@@ -217,6 +217,87 @@ test("textures --limit must be a whole number of at least 1 (-1 no longer drops 
     d.cleanup();
   }
 });
+
+// ---- optimizer_demo's numbers (#39) ------------------------------------------------------------------------------
+test("demo refuses counts, an extent and a texture size it cannot write, before the folder is made (#39)", async () => {
+  const props = toolByName.get("optimizer_demo").inputSchema.properties;
+  // The ranges live in the schema, which the CLI and the MCP server both check before the handler runs: a refused
+  // call never starts writing the project (a -4 texture used to crash in encodePng after half the world was written).
+  for (const name of ["trees", "rocks", "houses", "lamps", "fences"]) {
+    assert.deepEqual([props[name].type, props[name].minimum], ["integer", 0], name);
+    assert.match(props[name].description, /default \d+/, `${name} says what it defaults to`);
+  }
+  assert.deepEqual([props.extent.type, props.extent.exclusiveMinimum], ["number", 0]);
+  assert.deepEqual([props.texture_size.type, props.texture_size.minimum], ["integer", 1]);
+
+  const refused = [
+    ["--extent", "0", /^error: --extent must be a number greater than 0, got 0\./],
+    ["--trees", "-5", /^error: --trees must be a whole number of at least 0, got -5\./],
+    ["--trees", "2.5", /^error: --trees must be a whole number, got 2\.5\./],
+    ["--texture-size", "0", /^error: --texture-size must be a whole number of at least 1, got 0\./],
+    ["--texture-size", "-4", /^error: --texture-size must be a whole number of at least 1, got -4\./],
+    // A value too large for a double stays the string the CLI read, so it is refused instead of becoming Infinity.
+    ["--texture-size", "1e999", /^error: --texture-size must be a whole number, got "1e999"\./],
+  ];
+  for (const [flag, value, re] of refused) {
+    const parent = mkdtempSync(join(tmpdir(), "go-demo-refuse-"));
+    const dir = join(parent, "world");
+    try {
+      const r = await cli(["demo", dir, flag, value, "--json"]);
+      assert.equal(r.code, 2, `${flag} ${value}`);
+      assert.match(r.err, re, `${flag} ${value}`);
+      assert.equal(r.out, "", `${flag} ${value} prints no report`);
+      assert.equal(existsSync(dir), false, `${flag} ${value} writes nothing, not even the folder`);
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
+    }
+  }
+  // The same over MCP, where the caller sends numbers rather than strings (and a string for a number is one too).
+  const refusedMcp = [
+    ["texture_size", -4, /^--texture-size must be a whole number of at least 1, got -4\./],
+    ["extent", 0, /^--extent must be a number greater than 0, got 0\./],
+    ["trees", 2.5, /^--trees must be a whole number, got 2\.5\./],
+    ["rocks", "200", /^--rocks must be a whole number, got "200"\./],
+  ];
+  for (const [name, value, re] of refusedMcp) {
+    const parent = mkdtempSync(join(tmpdir(), "go-demo-refuse-"));
+    const dir = join(parent, "world");
+    try {
+      const m = await tool("optimizer_demo", { dir, [name]: value });
+      assert.equal(m.result?.isError, true, `${name} ${value}`);
+      assert.match(text(m), re);
+      assert.equal(existsSync(dir), false, `${name} ${value} writes nothing`);
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
+    }
+  }
+  // Inside the ranges nothing is clipped: 0 of every object, a half-metre map and a 1 px texture are all written.
+  const parent = mkdtempSync(join(tmpdir(), "go-demo-ok-"));
+  const dir = join(parent, "world");
+  try {
+    const zeros = ["trees", "rocks", "houses", "lamps", "fences"].flatMap((k) => [`--${k}`, "0"]);
+    const r = await cli(["demo", dir, ...zeros, "--extent", "0.5", "--texture-size", "1", "--json"]);
+    assert.equal(r.code, 0, r.err);
+    assert.ok(existsSync(join(dir, "project.godot")));
+    assert.ok(existsSync(join(dir, "world/world.tscn")));
+  } finally {
+    rmSync(parent, { recursive: true, force: true });
+  }
+});
+
+test("demo with no numbers writes the full default world (#39)", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "go-demo-default-"));
+  const dir = join(parent, "world");
+  try {
+    const r = await cli(["demo", dir, "--json"]);
+    assert.equal(r.code, 0, r.err);
+    const world = JSON.parse(r.out);
+    assert.deepEqual([world.trees, world.rocks, world.houses, world.lamps, world.fences, world.extent], [6000, 2500, 500, 260, 1500, 2000]);
+  } finally {
+    rmSync(parent, { recursive: true, force: true });
+  }
+});
+
 
 // ---- MCP: 2025-03-26 and its batches ------------------------------------------------------------------------------
 
