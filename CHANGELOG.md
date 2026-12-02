@@ -6,6 +6,10 @@
 
 - `textures --limit` (and `limit` over MCP) must be a whole number of at least 1. Before, `--limit -1` quietly left
   out the smallest texture and `--limit 2.5` was cut to 2. Thanks to @Beehtrix! (#34, #37)
+- `demo` (and `optimizer_demo` over MCP) refuses counts, a map size and a texture size it cannot write: `--trees`,
+  `--rocks`, `--houses`, `--lamps` and `--fences` are whole numbers of at least 0, `--extent` is greater than 0 and
+  `--texture-size` is a whole number of at least 1. Before, `--extent 0` wrote a 0 m world and `--texture-size -4`
+  crashed after half the project was written; now nothing is written. Thanks to @While1729! (#39, #41)
 
 ### Docs
 
