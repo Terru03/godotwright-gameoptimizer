@@ -381,6 +381,51 @@ test("batches: answered as JSON-RPC 2.0 says on a 2025-03-26 connection, one Inv
 
 // ---- optimizer_unused folders -----------------------------------------------------------------------------------
 
+test("unused rejects non-positive and fractional limits on the CLI and over MCP", async () => {
+  const d = demo();
+  try {
+    for (const [limit, message] of [
+      [0, "--limit must be a whole number of at least 1, got 0."],
+      [-3, "--limit must be a whole number of at least 1, got -3."],
+      [2.5, "--limit must be a whole number, got 2.5."],
+    ]) {
+      const r = await cli(["unused", d.dir, "--limit", String(limit), "--json"]);
+      assert.equal(r.code, 2, `--limit ${limit}`);
+      assert.equal(r.err.split("\n")[0], `error: ${message}`);
+      assert.equal(r.out, "");
+      const m = await tool("optimizer_unused", { project: d.dir, limit });
+      assert.equal(m.result.isError, true, `limit ${limit}`);
+      assert.equal(text(m), message);
+    }
+  } finally {
+    d.cleanup();
+  }
+});
+
+test("unused keeps the total when it caps the displayed files", async () => {
+  const d = demo();
+  try {
+    const old = join(d.dir, "old");
+    mkdirSync(old);
+    for (let i = 0; i < 101; i++) writeFileSync(join(old, `s${i}.gd`), "extends Node\n");
+
+    for (const [limit, shown] of [[undefined, 100], [2, 2]]) {
+      const args = limit === undefined ? [] : ["--limit", String(limit)];
+      const r = await cli(["unused", d.dir, "--folder", "old", "--json", ...args]);
+      assert.equal(r.code, 0);
+      const report = JSON.parse(r.out);
+      assert.equal(report.unused.files, 101);
+      assert.equal(report.folders[0].list.length, shown);
+      assert.equal(report.folders[0].more, 101 - shown);
+
+      const m = await tool("optimizer_unused", { project: d.dir, folder: "old", limit });
+      assert.deepEqual(m.result.structuredContent, report);
+    }
+  } finally {
+    d.cleanup();
+  }
+});
+
 test("unused: folder res://, ./, . and the project root mean the whole project; another folder says nothing is unused under it", () => {
   const d = demo();
   try {
