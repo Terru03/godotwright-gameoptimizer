@@ -218,6 +218,41 @@ test("textures --limit must be a whole number of at least 1 (-1 no longer drops 
   }
 });
 
+test("report rejects invalid top limits on the CLI and over MCP", async () => {
+  const d = demo();
+  try {
+    for (const [top, message] of [
+      [0, "--top must be a whole number of at least 1, got 0."],
+      [-2, "--top must be a whole number of at least 1, got -2."],
+      [2.5, "--top must be a whole number, got 2.5."],
+    ]) {
+      const r = await cli(["report", d.dir, "--top", String(top), "--write"]);
+      assert.equal(r.code, 2, `--top ${top}`);
+      assert.equal(r.err.split("\n")[0], `error: ${message}`);
+      assert.equal(r.out, "");
+      const m = await tool("optimizer_report", { project: d.dir, top, write: true });
+      assert.equal(m.result.isError, true, `top ${top}`);
+      assert.equal(text(m), message);
+    }
+    assert.equal(existsSync(join(d.dir, ".gameoptimizer", "report.md")), false);
+  } finally {
+    d.cleanup();
+  }
+});
+
+test("report keeps the default and an explicit positive top limit", async () => {
+  const d = demo();
+  try {
+    for (const [args, expected] of [[[], 10], [["--top", "3"], 3]]) {
+      const r = await cli(["report", d.dir, ...args]);
+      assert.equal(r.code, 0);
+      assert.equal(r.out.match(/^\| \d+ \|/gm)?.length, expected);
+    }
+  } finally {
+    d.cleanup();
+  }
+});
+
 // ---- optimizer_demo's numbers (#39) ------------------------------------------------------------------------------
 test("demo refuses counts, an extent and a texture size it cannot write, before the folder is made (#39)", async () => {
   const props = toolByName.get("optimizer_demo").inputSchema.properties;
